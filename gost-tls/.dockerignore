@@ -1,0 +1,5 @@
+# Ключи и сертификаты в образ не попадают, они подключаются томами из compose.yaml.
+keys
+certs
+vendor/*.tar.gz
+README.md
