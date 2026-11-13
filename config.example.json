@@ -5,6 +5,7 @@
   "csp_test_path": "/usr/local/bin/csptest-wrapper",
   "csp_container": "00000000-0000-0000-0000-000000000000",
   "cert_hash": "0000000000000000000000000000000000000000000000000000000000000000",
+  "signer_url": "http://esia-signer-client:8080/sign",
   "http_listen_addr": ":8000",
   "esia_response_cert_path": "/app/certs/tesia-response.cer",
   "id_token_algorithm": "GOST3410_2012_256",

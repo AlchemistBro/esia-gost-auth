@@ -32,12 +32,15 @@ func (s ScopeSet) Has(scope string) bool {
 }
 
 type Config struct {
-	RedirectURI          string        `json:"redirect_uri"`
-	Mnemonic             string        `json:"mnemonic"`
-	ESIAURI              string        `json:"esia_uri"`
-	CSPTestPath          string        `json:"csp_test_path"`
-	CSPContainer         string        `json:"csp_container"`
-	CertHash             string        `json:"cert_hash"`
+	RedirectURI  string `json:"redirect_uri"`
+	Mnemonic     string `json:"mnemonic"`
+	ESIAURI      string `json:"esia_uri"`
+	CSPTestPath  string `json:"csp_test_path"`
+	CSPContainer string `json:"csp_container"`
+	CertHash     string `json:"cert_hash"`
+	// SignerURL — адрес сервиса подписи (signer за ГОСТ TLS). Если пусто,
+	// сервис подписывает сам через csptest и ключ csp_container.
+	SignerURL            string        `json:"signer_url"`
 	HTTPListenAddr       string        `json:"http_listen_addr"`
 	ESIAResponseCertPath string        `json:"esia_response_cert_path"`
 	IDTokenAlgorithm     string        `json:"id_token_algorithm"`
