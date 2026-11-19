@@ -216,11 +216,46 @@ func main() {
 	// Тут специально остается openid: fullname и email запрашиваются ниже внутри permissions.
 	log.Printf("ESIA OAuth scopes configured: %q", config.OAuth.Scopes)
 
-	signer := signature.NewLocalCryptoPro(
-		config.CSPTestPath,
-		config.CSPContainer,
-		config.CertHash,
-	)
+	// Полный access token в журнале нужен только на тестовом стенде, чтобы руками
+	// проверить, что вход прошёл. По умолчанию выключено: токен открывает данные пользователя.
+	logAccessToken := os.Getenv("ESIA_LOG_ACCESS_TOKEN") == "1"
+	if logAccessToken {
+		log.Print("ESIA_LOG_ACCESS_TOKEN=1: access token пишется в журнал, только для тестового стенда")
+	}
+
+	// Токены после входа сохраняются в Postgres, если заданы переменные PG*.
+	var logins tokenStore
+	pgStore, err := newPostgresTokenStoreFromEnv(context.Background())
+	if err != nil {
+		log.Fatalf("не удалось настроить базу для токенов: %v", err)
+	}
+	if pgStore != nil {
+		defer pgStore.Close()
+		pingContext, cancelPing := context.WithTimeout(context.Background(), 5*time.Second)
+		if err := pgStore.Ping(pingContext); err != nil {
+			// Не падаем: вход через ЕСИА работает и без базы, а пул переподключится сам.
+			log.Printf("база для токенов сейчас недоступна: %v", err)
+		} else {
+			log.Printf("токены ЕСИА сохраняются в базу %s на %s", os.Getenv("PGDATABASE"), os.Getenv("PGHOST"))
+		}
+		cancelPing()
+		logins = pgStore
+	} else {
+		log.Print("PGHOST не задан: токены ЕСИА в базу не сохраняются")
+	}
+
+	var signer signature.Provider
+	if config.SignerURL != "" {
+		// Закрытый ключ живёт только в сервисе signer, подписываем через него.
+		signer = newRemoteSigner(config.SignerURL, config.CertHash)
+		log.Printf("подпись запросов к ЕСИА через сервис %s", config.SignerURL)
+	} else {
+		signer = signature.NewLocalCryptoPro(
+			config.CSPTestPath,
+			config.CSPContainer,
+			config.CertHash,
+		)
+	}
 
 	esiaHTTPClient := &http.Client{
 		Timeout: 30 * time.Second,
@@ -434,6 +469,22 @@ func main() {
 			return
 		}
 
+		// Сюда доходим только с проверенным ID token, то есть пользователь вошёл.
+		if logAccessToken {
+			log.Printf(
+				"вход через ЕСИА выполнен: oid=%s, expires_in=%d, access_token=%s",
+				subjectOID,
+				tokenResponse.ExpiresIn,
+				tokenResponse.AccessToken,
+			)
+		} else {
+			log.Printf(
+				"вход через ЕСИА выполнен: oid=%s, expires_in=%d, access token получен",
+				subjectOID,
+				tokenResponse.ExpiresIn,
+			)
+		}
+
 		person := Person{}
 		if requestedScopes.Has("fullname") {
 			person, err = resourceClient.getPerson(
@@ -467,6 +518,26 @@ func main() {
 			" ",
 		))
 		email := contacts.email()
+
+		if logins != nil {
+			saveContext, cancelSave := context.WithTimeout(r.Context(), 5*time.Second)
+			recordID, saveErr := logins.SaveLogin(saveContext, esiaLogin{
+				OID:         subjectOID,
+				FullName:    fullName,
+				Email:       email,
+				AccessToken: tokenResponse.AccessToken,
+				IDToken:     tokenResponse.IdToken,
+				TokenType:   tokenResponse.TokenType,
+				ExpiresAt:   tokenExpiresAt(time.Now(), tokenResponse.ExpiresIn),
+			})
+			cancelSave()
+			if saveErr != nil {
+				// Пользователь уже вошёл, поэтому вход не ломаем, но громко пишем в журнал.
+				log.Printf("не удалось сохранить токен ЕСИА в базу: oid=%s err=%v", subjectOID, saveErr)
+			} else {
+				log.Printf("токен ЕСИА сохранён в базу: oid=%s, id=%d", subjectOID, recordID)
+			}
+		}
 
 		w.Header().Set("Content-Type", "text/plain; charset=utf-8")
 		w.WriteHeader(http.StatusOK)
