@@ -34,3 +34,30 @@ jobs:
 
       - name: Build
         run: go build ./...
+
+  signer:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: gost-tls/signer
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v7
+
+      - name: Set up Go
+        uses: actions/setup-go@v7
+        with:
+          go-version-file: gost-tls/signer/go.mod
+
+      - name: Check formatting
+        run: test -z "$(gofmt -l .)"
+
+      - name: Run tests
+        run: go test -race ./...
+
+      - name: Run vet
+        run: go vet ./...
+
+      - name: Check shell scripts
+        working-directory: gost-tls/scripts
+        run: sh -n entrypoint.sh && sh -n issue-test-cert.sh

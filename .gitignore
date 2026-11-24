@@ -4,6 +4,7 @@ config.*.json
 !config.example.json
 .env
 .env.*
+!.env.example
 
 # Credentials, certificates and CryptoPro material
 secrets/
@@ -35,3 +36,9 @@ coverage.out
 *.swp
 .DS_Store
 Thumbs.db
+
+# gost-tls: пакеты КриптоПро, stunnel-msspi, ключи и сертификаты туннеля
+gost-tls/vendor/*
+!gost-tls/vendor/README.md
+gost-tls/keys/
+gost-tls/certs/

@@ -1,19 +1,78 @@
+# Весь стенд: сервис входа, сервис подписи за ГОСТ TLS и Postgres для токенов.
+#
+#   nginx (ваш) ──http──▶ esia-callback ──http──▶ esia-signer-client ══ГОСТ TLS══▶ signer
+#                              │                  (stunnel-msspi)                  (stunnel-msspi + csptest + ключ ИС)
+#                              └──▶ postgres (токены после входа)
+#
+# Закрытый ключ ИС подключён только к signer. esia-callback ключа не видит и
+# может только попросить подпись через туннель со своим клиентским сертификатом.
+# Порты наружу не публикуются: nginx подключается к сети esia-backend.
 services:
+  signer:
+    build:
+      context: ./gost-tls
+    image: esia-gost-tls:local
+    container_name: signer
+    restart: unless-stopped
+    environment:
+      ROLE: signer
+      TLS_NAME: signer
+      # Имя ключевого контейнера ИС (то же, что csp_container в config.json).
+      SIGN_CONTAINER: ${SIGN_CONTAINER:?укажите имя контейнера ключа ИС}
+      # Кого пускать: сертификаты gost-tls/certs/<имя>.cer.
+      ALLOWED_CLIENTS: esia-auth
+    volumes:
+      - ./gost-tls/certs:/certs:ro
+      - ./gost-tls/keys/signer/signer.000:/var/opt/cprocsp/keys/root/signer.000
+      # Ключ ИС. КриптоПро при подписи дописывает служебные файлы, поэтому rw.
+      - ./secrets/key-container:/var/opt/cprocsp/keys/root/esiakey.000:rw
+      - ./secrets/csp-pin:/run/secrets/csp-pin:ro
+      - ./deploy/csptest-wrapper.sh:/usr/local/bin/csptest-wrapper:ro
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,size=16m
+    networks: [gost-tls]
+
+  # Клиентский конец туннеля: принимает обычный http от esia-callback
+  # и шлёт его по ГОСТ TLS в signer с сертификатом CN=esia-auth.
+  esia-signer-client:
+    image: esia-gost-tls:local
+    container_name: esia-signer-client
+    restart: unless-stopped
+    environment:
+      ROLE: client
+      TLS_NAME: esia-auth
+      ACCEPT: 0.0.0.0:8080
+    volumes:
+      - ./gost-tls/certs:/certs:ro
+      # КриптоПро обрезает имя папки ключа до 8 символов.
+      - ./gost-tls/keys/esia-auth/esia-aut.000:/var/opt/cprocsp/keys/root/esia-aut.000
+    depends_on: [signer]
+    networks: [gost-tls, signer-link]
+
   esia-callback:
     build:
       context: .
     image: esia-callback:local
     container_name: esia-callback
     restart: unless-stopped
+    environment:
+      PGHOST: postgres
+      PGPORT: "5432"
+      PGDATABASE: esia
+      PGUSER: esia
+      PGPASSWORD: ${PGPASSWORD:?укажите пароль Postgres}
+      # Если ЕСИА недоступна с сервера напрямую, укажите HTTP-прокси:
+      # HTTPS_PROXY: http://proxy.example:8888
+      # NO_PROXY: esia-signer-client,postgres
+      # Только для отладки: пишет access token в журнал.
+      # ESIA_LOG_ACCESS_TOKEN: "1"
     expose:
       - "8000"
     volumes:
       - ./config.json:/app/config.json:ro
       - ./certs/tesia-response.cer:/app/certs/tesia-response.cer:ro
+      # csptest здесь нужен только для проверки подписи ID token, ключ не нужен.
       - ./deploy/csptest-wrapper.sh:/usr/local/bin/csptest-wrapper:ro
-      - ./secrets/csp-pin:/run/secrets/csp-pin:ro
-      # Каталог ключа *.000 из УЦ. Имя внутри контейнера: до 8 символов + .000
-      - ./secrets/key-container:/var/opt/cprocsp/keys/root/esiakey.000:rw
     security_opt:
       - no-new-privileges:true
     cap_drop:
@@ -22,9 +81,35 @@ services:
     mem_limit: 384m
     tmpfs:
       - /tmp:rw,noexec,nosuid,size=16m
-    networks:
-      - backend
+    depends_on: [esia-signer-client, postgres]
+    networks: [backend, signer-link, db]
+
+  postgres:
+    image: postgres:16
+    container_name: esia-postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: esia
+      POSTGRES_USER: esia
+      POSTGRES_PASSWORD: ${PGPASSWORD:?укажите пароль Postgres}
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+      - ./migrations:/docker-entrypoint-initdb.d:ro
+    networks: [db]
 
 networks:
+  # Сюда подключается ваш nginx и обращается к сервису по имени esia-callback:8000.
   backend:
     name: esia-backend
+  gost-tls:
+    name: gost-tls
+    internal: true
+  signer-link:
+    name: esia-signer
+    internal: true
+  db:
+    name: esia-db
+    internal: true
+
+volumes:
+  pgdata:

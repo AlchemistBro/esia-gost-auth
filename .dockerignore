@@ -21,3 +21,4 @@ config.json
 secrets/
 callback_server
 coverage.out
+gost-tls
