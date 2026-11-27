@@ -5,6 +5,19 @@
 Сервис предоставляет два HTTP endpoint и хранит незавершённые
 авторизационные транзакции в памяти одного процесса.
 
+## Из чего состоит стенд
+
+- **esia-callback** — сервис на Go: вход, callback, state, проверка ID token,
+  запрос ФИО и email, запись токенов в Postgres;
+- **esia-signer-client** и **signer** — туннель ГОСТ TLS и сервис подписи
+  ключом ИС, подробно в [отдельном разделе](./signer.md);
+- **postgres** — таблица `esia_auth_tokens`;
+- **nginx** — ваш, завершает HTTPS и проксирует `/auth/esia/*`.
+
+Callback-сервис подписывает запросы через `signer` и проверяет подпись ID
+token локально через `csptest`: для проверки нужен только публичный
+сертификат TESIA, ключ ИС не нужен.
+
 ## Схемы C4
 
 Исходники в формате draw.io лежат в [`docs/diagrams`](../diagrams); их можно
@@ -33,7 +46,7 @@
 ## `GET /auth/esia/login`
 
 Сервис получает или создаёт случайный browser identifier, формирует
-authorization request через `go-api-epgu` и CryptoPro, извлекает созданный
+authorization request через `go-api-epgu` и сервис подписи, извлекает созданный
 `state` и сохраняет его с TTL 10 минут. Browser identifier записывается в
 cookie `__Host-esia_pre_auth` с атрибутами `Secure`, `HttpOnly` и
 `SameSite=Lax`. Затем браузер получает HTTP 302 на authorization endpoint

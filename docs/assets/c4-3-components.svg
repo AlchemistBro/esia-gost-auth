@@ -57,9 +57,9 @@
 <text x="830.0" y="698.0" font-size="12" font-weight="normal" fill="#FFFFFF" text-anchor="middle">[Component: resource_api.go]</text>
 <text x="830.0" y="720.9" font-size="12.5" font-weight="normal" fill="#D9ECF8" text-anchor="middle">ФИО: /rs/prns, email: /rs/prns/ctts</text>
 <rect x="1230" y="200" width="270" height="160" rx="12" fill="#23A2D9" stroke="#0E7DAD" stroke-width="1.5"/>
-<text x="1365.0" y="266.5" font-size="17" font-weight="bold" fill="#FFFFFF" text-anchor="middle">КриптоПро CSP</text>
-<text x="1365.0" y="283.0" font-size="12" font-weight="normal" fill="#FFFFFF" text-anchor="middle">[Container: csptest]</text>
-<text x="1365.0" y="305.9" font-size="12.5" font-weight="normal" fill="#D9ECF8" text-anchor="middle">Подпись и проверка ГОСТ</text>
+<text x="1365.0" y="266.5" font-size="17" font-weight="bold" fill="#FFFFFF" text-anchor="middle">ГОСТ-криптография</text>
+<text x="1365.0" y="283.0" font-size="12" font-weight="normal" fill="#FFFFFF" text-anchor="middle">[signer + КриптоПро csptest]</text>
+<text x="1365.0" y="305.9" font-size="12.5" font-weight="normal" fill="#D9ECF8" text-anchor="middle">signer подписывает, csptest проверяет</text>
 <rect x="1230" y="560" width="270" height="170" rx="12" fill="#8B8496" stroke="#6E6879" stroke-width="1.5"/>
 <text x="1365.0" y="631.5" font-size="17" font-weight="bold" fill="#FFFFFF" text-anchor="middle">ЕСИА</text>
 <text x="1365.0" y="648.0" font-size="12" font-weight="normal" fill="#FFFFFF" text-anchor="middle">[Software System]</text>
@@ -85,7 +85,7 @@
 <text x="645.0" y="691.5" font-size="12" font-weight="bold" fill="#404040" text-anchor="middle">ФИО, email</text>
 <rect x="1031.3" y="153.1" width="117.5" height="33.9" fill="#FFFFFF"/>
 <text x="1090.0" y="166.8" font-size="12" font-weight="bold" fill="#404040" text-anchor="middle">Подпись запроса</text>
-<text x="1090.0" y="181.4" font-size="11" font-weight="normal" fill="#404040" text-anchor="middle">[csptest -sign]</text>
+<text x="1090.0" y="181.4" font-size="11" font-weight="normal" fill="#404040" text-anchor="middle">[HTTP /sign → signer]</text>
 <rect x="1067.6" y="303.1" width="124.8" height="33.9" fill="#FFFFFF"/>
 <text x="1130.0" y="316.8" font-size="12" font-weight="bold" fill="#404040" text-anchor="middle">Проверка подписи</text>
 <text x="1130.0" y="331.4" font-size="11" font-weight="normal" fill="#404040" text-anchor="middle">[csptest -verify]</text>

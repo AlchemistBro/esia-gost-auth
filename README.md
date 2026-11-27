@@ -28,6 +28,10 @@
 защищает callback одноразовым state, привязанным к браузеру, и по согласию
 пользователя получает его ФИО и email. Токены браузеру не передаются.
 
+Закрытый ключ ИС лежит в отдельном сервисе подписи. Callback-сервис ключа не
+видит и получает подпись по ГОСТ TLS со взаимной проверкой сертификатов.
+Токены после входа сохраняются в Postgres.
+
 Снаружи это два HTTP-эндпоинта за вашим nginx:
 
 | Эндпоинт | Что делает |
@@ -51,7 +55,8 @@ OAuth-часть в ней низкоуровневая: она строит URL
 | **`permissions=nil`** | в v1.0.1 добавляет `permissions=bnVsbA` (JSON `null`), ЕСИА отвечает ошибкой | пустой параметр удаляется, настоящие permissions сохраняются байт в байт, дубли отклоняются |
 | **PIN контейнера ключа** | `csptest` вызывается без пароля, контейнер с PIN не подписывает | [обёртка](./deploy/csptest-wrapper.sh) подставляет PIN из файла-секрета |
 | **ФИО и email** | нет | согласие `APIPGU` и REST API ЕСИА (`/rs/prns`, `/ctts`) |
-| **Форма поставки** | Go-пакет | HTTP-сервис, Dockerfile, hardened Compose, пример nginx |
+| **Где лежит ключ ИС** | в том же процессе, что и приложение | только в сервисе подписи за ГОСТ TLS (stunnel-msspi, mutual TLS) |
+| **Форма поставки** | Go-пакет | HTTP-сервис, сервис подписи, Postgres, hardened Compose, пример nginx |
 | **КриптоПро в Docker** | не описано | права при `cap_drop: ALL`, лицензия, диагностика подписи |
 
 Самое ценное здесь проверка подписи ID token. ЕСИА кладёт ГОСТ-подпись в JWT
@@ -61,6 +66,16 @@ OAuth-часть в ней низкоуровневая: она строит URL
 ошибке сервис отказывает во входе.
 
 ## Архитектура
+
+```text
+браузер ─▶ nginx ─▶ esia-callback ─▶ esia-signer-client ══ГОСТ TLS══▶ signer ─▶ ключ ИС
+                         │                                                    (csptest)
+                         ├─▶ ЕСИА (обмен кода, ФИО, email)
+                         └─▶ Postgres (esia_auth_tokens)
+```
+
+Почему подпись вынесена в отдельный сервис и зачем туннелю два контейнера,
+описано в разделе [«Сервис подписи и ГОСТ TLS»](./docs/ru/signer.md).
 
 | Уровень | Схема |
 |---|---|
@@ -86,7 +101,10 @@ OAuth-часть в ней низкоуровневая: она строит URL
 - Linux-сервер с Docker и Docker Compose;
 - КриптоПро CSP 5.0 для Linux amd64: `.deb`-пакеты с
   [cryptopro.ru](https://cryptopro.ru/products/csp/downloads), в репозиторий
-  они не входят по условиям лицензии;
+  они не входят по условиям лицензии. Для `signer` нужна сборка R2
+  (5.0.12000): пробная лицензия R3 не разрешает роль TLS-сервера;
+- [`stunnel-msspi`](https://github.com/CryptoPro/stunnel-msspi/releases) для
+  туннеля ГОСТ TLS;
 - информационная система, зарегистрированная на технологическом портале ЕСИА,
   с загруженным клиентским сертификатом;
 - контейнер закрытого ключа (`*.000`) и PIN к нему;
@@ -99,13 +117,17 @@ OAuth-часть в ней низкоуровневая: она строит URL
 git clone https://github.com/AlchemistBro/esia-gost-auth.git
 cd esia-gost-auth
 
-# 1. Пакеты КриптоПро
-mkdir -p deploy/cryptopro && cp /path/to/cryptopro/*.deb deploy/cryptopro/
+# 1. Пакеты КриптоПро и stunnel-msspi (в Git не попадают)
+mkdir -p deploy/cryptopro gost-tls/vendor/cryptopro-r2
+cp /path/to/cryptopro-r3/*.deb deploy/cryptopro/          # для esia-callback
+cp /path/to/cryptopro-r2/*.deb gost-tls/vendor/cryptopro-r2/  # для signer
+cp /path/to/stunnel-msspi gost-tls/vendor/
 
 # 2. Конфигурация
 cp config.example.json config.json   # заполните поля, см. docs/ru/configuration.md
+cp .env.example .env                 # имя контейнера ключа и пароль Postgres
 
-# 3. Секреты и сертификаты (в Git не попадают)
+# 3. Ключ ИС, PIN и сертификат TESIA
 mkdir -p certs secrets
 cp /path/to/tesia.cer certs/tesia-response.cer
 cp -r /path/to/xxxxxxxx.000 secrets/key-container
@@ -114,19 +136,25 @@ sudo chown -R root:root secrets
 sudo chmod 700 secrets/key-container
 sudo chmod 600 secrets/key-container/* secrets/csp-pin
 
-# 4. Сборка и запуск
-docker compose -f compose.example.yaml up -d --build
+# 4. Образы и сертификаты туннеля (тестовый УЦ КриптоПро)
+docker compose -f compose.example.yaml build
+#    команды выпуска: docs/ru/signer.md#подготовка
+
+# 5. Запуск
+docker compose -f compose.example.yaml up -d
 ```
 
-Проверьте, что КриптоПро видит ключ и умеет подписывать:
+Проверьте, что подпись проходит через туннель (должно вывести `64`):
 
 ```bash
-docker exec esia-callback /opt/cprocsp/bin/amd64/csptest -keyset -enum_cont -fqcn -verifyc
+docker run --rm --network esia-signer curlimages/curl \
+  -s --data-binary hello http://esia-signer-client:8080/sign | wc -c
 ```
 
 Затем настройте nginx ([пример](./docs/ru/deployment.md#пример-nginx)) и
 откройте `https://ваш-домен/auth/esia/login`. После входа на Госуслугах
-callback вернёт `HTTP 200` с ФИО и email.
+callback вернёт `HTTP 200` с ФИО и email, а в `esia_auth_tokens` появится
+строка.
 
 ### `cert_hash` и `csp_container`
 
@@ -150,6 +178,7 @@ callback вернёт `HTTP 200` с ФИО и email.
   "csp_test_path": "/usr/local/bin/csptest-wrapper",
   "csp_container": "00000000-0000-0000-0000-000000000000",
   "cert_hash": "<64 hex-символа>",
+  "signer_url": "http://esia-signer-client:8080/sign",
   "http_listen_addr": ":8000",
   "esia_response_cert_path": "/app/certs/tesia-response.cer",
   "id_token_algorithm": "GOST3410_2012_256",
@@ -170,6 +199,8 @@ test -z "$(gofmt -l *.go)"
 go vet ./...
 go test -race ./...
 go build ./...
+
+cd gost-tls/signer && go test -race ./...
 ```
 
 Те же шаги выполняет CI на каждый push. В тестах есть негативные сценарии:
@@ -184,6 +215,7 @@ go build ./...
 | [Архитектура](./docs/ru/architecture.md) | Поток входа, C4 и sequence |
 | [Конфигурация](./docs/ru/configuration.md) | Все поля, согласие на ФИО и email |
 | [КриптоПро и сертификаты](./docs/ru/cryptopro.md) | PIN, права, лицензия, проверка подписи |
+| [Сервис подписи и ГОСТ TLS](./docs/ru/signer.md) | Зачем signer, туннель, выпуск сертификатов |
 | [Развёртывание](./docs/ru/deployment.md) | Docker Compose и nginx |
 | [Безопасность](./docs/ru/security.md) | Модель угроз и ограничения |
 | [Устранение неполадок](./docs/ru/troubleshooting.md) | Типовые ошибки |
@@ -194,6 +226,8 @@ go build ./...
   незавершённые входы;
 - подпись выполняется вызовом `csptest` на каждый запрос, это подходит для
   умеренной нагрузки;
+- `signer` один: без него не работает ни один вход;
+- пробная лицензия КриптоПро действует 90 дней с момента сборки образа;
 - сессию вашего приложения сервис не создаёт: после успешного callback её
   нужно выдать самостоятельно;
 - TLS завершается на nginx.

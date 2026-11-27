@@ -2,16 +2,20 @@
 
 > [К оглавлению](./index.md)
 
-Рекомендуемая схема не публикует HTTP listener сервиса на host:
+`compose.example.yaml` поднимает весь стенд: callback-сервис, туннель ГОСТ
+TLS, сервис подписи и Postgres для токенов. Порты на host не публикуются:
 
 ```text
 Internet
    │
    ▼
-nginx :443
-   │  Docker network
+nginx :443                       (ваш, сеть esia-backend)
+   │
    ▼
-esia-callback :8000
+esia-callback :8000 ──▶ esia-signer-client ══ГОСТ TLS══▶ signer ──▶ ключ ИС
+   │
+   ▼
+postgres                         (сеть esia-db)
 ```
 
 nginx завершает TLS и проксирует только нужный route во внутреннюю Docker
@@ -23,12 +27,18 @@ HTTPS callback URL, зарегистрированному для ИС.
 Перед сборкой оператор локально создаёт:
 
 ```text
-deploy/cryptopro/*.deb        # пакеты CryptoPro CSP 5.0 для Linux amd64
+deploy/cryptopro/*.deb        # пакеты CryptoPro CSP 5.0 для callback-сервиса
+gost-tls/vendor/              # CryptoPro CSP 5.0 R2 и stunnel-msspi для signer
+gost-tls/certs/, gost-tls/keys/  # сертификаты и ключи туннеля, см. signer.md
 certs/tesia-response.cer      # публичный сертификат TESIA выбранного контура
 secrets/key-container/        # содержимое каталога ключа *.000 из УЦ
 secrets/csp-pin               # PIN контейнера ключа, без перевода строки
-config.json                   # из config.example.json
+config.json                   # из config.example.json, с signer_url
+.env                          # из .env.example: SIGN_CONTAINER, PGPASSWORD
 ```
+
+Ключ ИС и PIN подключаются только к `signer`. Как выпустить сертификаты
+туннеля, описано в [сервисе подписи](./signer.md#подготовка).
 
 ![C4: развёртывание](../assets/c4-4-deployment.svg)
 
@@ -41,9 +51,15 @@ config.json                   # из config.example.json
 проверьте mounts и запустите:
 
 ```bash
+cp .env.example .env    # заполните SIGN_CONTAINER и PGPASSWORD
 docker compose -f compose.example.yaml build
 docker compose -f compose.example.yaml up -d
 ```
+
+Compose сам поднимает контейнеры по зависимостям: `signer`, затем
+`esia-signer-client` и `postgres`, затем `esia-callback`. Таблица
+`esia_auth_tokens` создаётся миграцией из `migrations/` при первом запуске
+Postgres.
 
 `compose.example.yaml` использует `expose`, а не `ports`. Контейнер
 доступен другим участникам network `esia-backend`, но порт 8000 не
@@ -80,7 +96,12 @@ server {
 ```bash
 docker compose -f compose.example.yaml ps
 docker compose -f compose.example.yaml logs esia-callback
+docker compose -f compose.example.yaml logs signer
 ```
+
+В журнале `esia-callback` должны быть строки `подпись запросов к ЕСИА через
+сервис http://esia-signer-client:8080/sign` и `токены ЕСИА сохраняются в
+базу`. Проверка туннеля описана в [сервисе подписи](./signer.md#проверка).
 
 Затем начните ручной flow через
 `https://service.example.com/auth/esia/login`. Не копируйте callback query,

@@ -32,6 +32,20 @@ cookies, PIN, fingerprints или реальных URL.
   `csptest-wrapper`, а файл PIN не должен заканчиваться переводом строки;
 - пробный период CryptoPro закончился: проверьте `cpconfig -license -view`.
 
+## `/auth/esia/login` отвечает 500, в журнале «сервис подписи недоступен»
+
+Callback-сервис не достучался до `esia-signer-client`. Проверьте
+`docker compose -f compose.example.yaml ps`: `signer` и `esia-signer-client`
+должны быть `Up`. Контейнер, остановленный через `docker stop`, политика
+`restart: unless-stopped` не поднимает, его нужно запустить вручную. Если
+задан `HTTPS_PROXY`, имя `esia-signer-client` должно быть в `NO_PROXY`.
+
+## В журнале signer `verifypeer failed` или `Peer certificate required`
+
+Клиентский сертификат не входит в `ALLOWED_CLIENTS` или не найден в
+`gost-tls/certs/<имя>.cer`. Если клиент пишет `CERT_E_CN_NO_MATCH`, сертификат
+`signer` выписан не на имя `signer`.
+
 ## CryptoPro container not found
 
 Проверьте, что:
