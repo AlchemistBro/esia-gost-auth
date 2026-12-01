@@ -19,10 +19,6 @@ type Person struct {
 	MiddleName string `json:"middleName"`
 }
 
-func (p Person) fullNamePresent() bool {
-	return p.FirstName != "" || p.LastName != "" || p.MiddleName != ""
-}
-
 type Contacts struct {
 	Elements []Contact `json:"elements"`
 }
@@ -63,28 +59,6 @@ func esiaSubjectOID(subject json.RawMessage) (string, error) {
 	}
 
 	return oid, nil
-}
-
-func (c Contacts) types() []string {
-	types := make([]string, 0, len(c.Elements))
-	seen := make(map[string]struct{})
-
-	for _, contact := range c.Elements {
-		if contact.Type == "" {
-			continue
-		}
-		if _, exists := seen[contact.Type]; exists {
-			continue
-		}
-		seen[contact.Type] = struct{}{}
-		types = append(types, contact.Type)
-	}
-
-	return types
-}
-
-func (c Contacts) emailPresent() bool {
-	return c.email() != ""
 }
 
 func (c Contacts) email() string {

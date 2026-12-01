@@ -27,8 +27,8 @@ func TestESIAResourceClientGetPerson(t *testing.T) {
 	if err != nil {
 		t.Fatalf("getPerson() error = %v", err)
 	}
-	if !person.fullNamePresent() {
-		t.Fatal("fullNamePresent() = false, want true")
+	if person.FirstName != "Test" || person.LastName != "User" {
+		t.Fatalf("person = %+v, want Test User", person)
 	}
 }
 
@@ -84,11 +84,8 @@ func TestESIAResourceClientGetContacts(t *testing.T) {
 	if err != nil {
 		t.Fatalf("getContacts() error = %v", err)
 	}
-	if got, want := contacts.types(), []string{"EML"}; len(got) != len(want) || got[0] != want[0] {
-		t.Fatalf("types() = %#v, want %#v", got, want)
-	}
-	if !contacts.emailPresent() {
-		t.Fatal("emailPresent() = false, want true")
+	if got, want := contacts.email(), "not-logged@example.test"; got != want {
+		t.Fatalf("email() = %q, want %q", got, want)
 	}
 }
 
