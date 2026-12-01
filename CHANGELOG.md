@@ -3,7 +3,7 @@
 Формат основан на [Keep a Changelog](https://keepachangelog.com/ru/1.1.0/),
 версии следуют [Semantic Versioning](https://semver.org/lang/ru/).
 
-## [Unreleased]
+## [1.1.0] - 2026-12-01
 
 ### Добавлено
 
@@ -50,4 +50,5 @@
 - Документация дополнена разделами о PIN, правах на ключ, лицензии CryptoPro
   и типовых ошибках в Docker.
 
+[1.1.0]: https://github.com/AlchemistBro/esia-gost-auth/releases/tag/v1.1.0
 [1.0.0]: https://github.com/AlchemistBro/esia-gost-auth/releases/tag/v1.0.0
